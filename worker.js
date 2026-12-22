@@ -5,7 +5,7 @@
 //   /article   a page of the Talopedia          (its articles.json)
 //   /episode   an episode of the Anthology      (its episodes.json), with a button to the next in the reading order
 //   /date      the date in Avium now            (the Atlas's clock, src/ictime.ts on main) and what else fell on that day
-//   /club      a club: its lineup, its bench and its last season, as pictures drawn every hour (draw/, clubs.json)
+//   /club      a club: its lineup, its bench and its last season, as pictures drawn when it changes (draw/, clubs.json)
 //
 // The command list is commands.mjs; setup.mjs registers it, deploys this and points Discord at it.
 const PAGES = 'https://auroruse.github.io', RAW = 'https://raw.githubusercontent.com/auroruse';

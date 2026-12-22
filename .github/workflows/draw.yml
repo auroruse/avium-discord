@@ -1,8 +1,8 @@
 name: Draw
-# Every hour: draws the pictures of whatever changed (draw/draw.mjs) and serves them on this repository's GitHub Pages,
+# Every ten minutes: draws the pictures of whatever changed (draw/draw.mjs) and serves them on this repository's GitHub Pages,
 # where the bot reads them. The site is kept between runs in the cache; without it everything is drawn again.
 on:
-  schedule: [{ cron: '23 * * * *' }]
+  schedule: [{ cron: '3/10 * * * *' }]
   push: { branches: [main], paths: ['draw/**', '.github/workflows/draw.yml'] }
   workflow_dispatch:
 permissions: { contents: read, pages: write, id-token: write, actions: write }
@@ -28,15 +28,22 @@ jobs:
       - name: Draw
         id: draw
         run: node draw/draw.mjs --engine ../engine --out site
-      - if: steps.draw.outputs.changed == 'true'
-        uses: actions/cache/save@v4
-        with: { path: site, key: "site-${{ github.run_id }}" }
       - if: steps.draw.outputs.changed == 'true' || github.event_name != 'schedule'
         uses: actions/upload-pages-artifact@v5
         with: { path: site, retention-days: 1 }
       - if: steps.draw.outputs.changed == 'true' || github.event_name != 'schedule'
         uses: actions/deploy-pages@v5
         id: deployment
+        continue-on-error: true
+      # GitHub now and then cannot find the upload it has just taken.
+      - if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+      - if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+      # Kept only once it is served: a run that fails to publish leaves its changes for the next one to find.
+      - if: steps.draw.outputs.changed == 'true'
+        uses: actions/cache/save@v4
+        with: { path: site, key: "site-${{ github.run_id }}" }
       # GitHub switches a schedule off after 60 days without a commit; saying it is wanted keeps it on.
       - if: github.event_name == 'schedule'
         env: { GH_TOKEN: "${{ github.token }}" }

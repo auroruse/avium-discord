@@ -7,8 +7,8 @@ Anthology, the Atlas and the Football Engine already publish. The worker keeps n
 - After a change to `worker.js` alone: `npx wrangler deploy`.
 
 The pictures (club lineups, benches and last seasons, article logos, calendar leaves) are drawn by `draw/draw.mjs` in headless
-Chrome. `.github/workflows/draw.yml` runs it every hour, draws only what changed and serves it on this repository's GitHub
-Pages, so a club can be up to about an hour behind the Registry. `node draw/draw.mjs --only SPK` draws one club into `site/`.
+Chrome. `.github/workflows/draw.yml` runs it every ten minutes, draws only what changed and serves it on this repository's GitHub
+Pages, so a club can be some twenty minutes behind the Registry. `node draw/draw.mjs --only SPK` draws one club into `site/`.
 
 `node test.mjs <articles.json> <on-this-day.json> <episodes.json> <site folder>` makes every card there is and checks each
 against Discord's limits. The three files are the sites' own; the other repositories are read from beside this one.
