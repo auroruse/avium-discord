@@ -17,34 +17,28 @@ import sharp from 'sharp';
 import { browser } from './browser.mjs';
 import { leaf, lineup, sheet } from './pages.mjs';
 
-const VERSION = 1, KEEP = 60;   // raise VERSION when pages.mjs changes how a picture looks
+const VERSION = 2, KEEP = 60;   // raise VERSION when pages.mjs changes how a picture looks
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
 const ENGINE = path.resolve(arg('engine', '../avium-football-engine')), OUT = path.resolve(arg('out', 'site')), TALOPEDIA = arg('talopedia', 'https://auroruse.github.io/the-talopedia/'), ONLY = arg('only');
-const ATLAS = 'https://raw.githubusercontent.com/auroruse/avium-atlas/main/src/data/nations.tsv';
 const hash = (...parts) => { const h = crypto.createHash('sha1'); for (const p of parts) h.update(p); return h.digest('hex').slice(0, 10); };
 const json = (file, none) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : none);
 const get = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error(`${r.status} from ${url}`); return r; };
 const write = (name, value) => { const text = JSON.stringify(value), file = path.join(OUT, name), same = fs.existsSync(file) && fs.readFileSync(file, 'utf8') === text; if (!same) fs.writeFileSync(file, text); return !same; };
-for (const d of ['clubs', 'logos', 'days', '.work/flags']) fs.mkdirSync(path.join(OUT, d), { recursive: true });
+for (const d of ['clubs', 'logos', 'days', '.work']) fs.mkdirSync(path.join(OUT, d), { recursive: true });
 let changed = false;
 
-/* ---------- Flags ---------- */
+/* ---------- Nationalities ---------- */
 
-// The map's nations by their three-letter code. Rows can share one (Elvester and Noradia are both ELV): the first is the
-// home country's, and its flag stands. A colony without a flag is passed over; and two that are gone but still have men.
-async function flags() {
-  const [head, ...rows] = (await (await get(ATLAS)).text()).replace(/\r/g, '').trim().split('\n').map((l) => l.split('\t'));
-  const at = (k) => head.indexOf(k), out = new Map([['TUR', '/assets/flags/turulia.png'], ['LVO', '/assets/flags/livonia.png']]);
-  for (const r of rows) if (r[at('SLUG')] && r[at('FLAG')] && !out.has(r[at('ALPHA-3 CODE')])) out.set(r[at('ALPHA-3 CODE')], r[at('FLAG')]);
-  const local = new Map();
-  await Promise.all([...out].map(async ([code, src]) => {
-    try {
-      const b = Buffer.from(await (await get(new URL(src.replace(/^\//, ''), TALOPEDIA))).arrayBuffer()), file = path.join(OUT, '.work/flags', `${code}.png`);
-      fs.writeFileSync(file, await sharp(b).resize(120, 80, { fit: 'cover' }).png().toBuffer());
-      local.set(code, { url: pathToFileURL(file).href, hash: hash(b) });
-    } catch (e) { console.log(`flag ${code}: ${e.message}`); }
-  }));
-  return local;
+// A man's nationality is the national side he can play for, shown by that side's badge as the app shows it. Never by the
+// map's nations: a colony has a side and a code of its own (Shashanka, NSH), and the map files it under its home country's.
+const nations = new Map();
+function nation(code) {
+  if (!nations.has(code)) {
+    const file = path.join(ENGINE, 'public/avium/badges', `${code}.png`), there = fs.existsSync(file);
+    if (!there) console.log(`nationality ${code}: no badge`);
+    nations.set(code, there ? { url: pathToFileURL(file).href, hash: hash(fs.readFileSync(file)) } : null);
+  }
+  return nations.get(code);
 }
 
 /* ---------- Clubs ---------- */
@@ -80,7 +74,7 @@ async function seasons(nameKey, { seasonMd, seasonTsv }, groupOf, leagues) {
   return out;
 }
 
-async function clubs(shoot, flag) {
+async function clubs(shoot) {
   const src = (f) => import(pathToFileURL(path.join(ENGINE, 'src/data', f)).href);
   const { bookClubs } = await src('finance.js'), files = await src('seasonfile.js'), { nameKey } = await src('value.js');
   const rec = Object.fromEntries(['players', 'managers', 'teams', 'leagues'].map((k) => [k, json(path.join(ENGINE, 'src/data', `${k}.json`))]));
@@ -88,6 +82,8 @@ async function clubs(shoot, flag) {
   const slots = new Map(fs.readFileSync(path.join(ENGINE, 'src/presets/Slots.tsv'), 'utf8').replace(/\r/g, '').trim().split('\n').slice(1).map((l) => l.split('\t')).map((r) => [r[0], r.slice(3, 14)]));
   const names = (t) => [t.name, ...(t.formerly || []).map((f) => f?.name ?? f)], ours = bookClubs(rec);
   const last = await seasons(nameKey, files, new Map(ours.flatMap((t) => names(t).map((n) => [nameKey(n), t.group]))), rec.leagues), out = [], jobs = []; let lasts = 0;
+  // Some seasons were played by numbers ("#10"): a scorer without a name is left out.
+  const scorerOf = (m) => (m && !/^#?\d+$/.test(m.name.trim()) ? m : null);
   // A name's surname is its capitals; a man of one name has only those.
   const isCaps = (w) => w === w.toUpperCase() && /\p{L}/u.test(w);
   const surname = (name) => name.split(' ').filter(isCaps).join(' ') || name.toUpperCase();
@@ -97,10 +93,10 @@ async function clubs(shoot, flag) {
     const s = names(t).map((n) => last.get(nameKey(n))).find(Boolean), { top, year, ...line } = s || {};
     const boss = managers.get(t.manager?.id ?? t.manager);
     const card = { name: t.name, home: /^#[0-9a-f]{6}$/i.test(t.home || '') ? t.home : '#33407f', ovr: Math.round(+t.ovr), formation: t.formation, style: t.style, manager: boss ? plainName(boss.name) : '',
-      slots: slots.get(t.formation) || slots.get('4-4-2'), men: (t.squad || []).map(man), last: s && ++lasts ? { ...line, scorer: top.get(t.code) || null } : null };
+      slots: slots.get(t.formation) || slots.get('4-4-2'), men: (t.squad || []).map(man), last: s && ++lasts ? { ...line, scorer: scorerOf(top.get(t.code)) } : null };
     const badge = path.join(ENGINE, 'public/avium/badges', `${t.code}.png`), hasBadge = fs.existsSync(badge);
-    const id = `${t.id}-${hash(String(VERSION), JSON.stringify(card), hasBadge ? fs.readFileSync(badge) : '', ...card.men.map((m) => (m && flag.get(m.nat)?.hash) || ''))}`;
-    for (const m of card.men) if (m) m.flag = flag.get(m.nat)?.url;
+    const id = `${t.id}-${hash(String(VERSION), JSON.stringify(card), hasBadge ? fs.readFileSync(badge) : '', ...card.men.map((m) => (m && nation(m.nat)?.hash) || ''))}`;
+    for (const m of card.men) if (m) m.nation = nation(m.nat)?.url;
     card.badge = hasBadge ? pathToFileURL(badge).href : null;
     const [ground, place] = [t.stadium, t.location].map((x) => String(x || '').replace(/\s*\([\d,.]+\)\s*$/, ''));
     const fonts = pathToFileURL(path.join(ENGINE, 'src/fonts')).href, pics = [[`clubs/${id}.webp`, lineup(card, fonts)], [`clubs/${id}-b.webp`, sheet(card, fonts)]].filter(([, p]) => p);
@@ -141,14 +137,14 @@ async function pictures() {
 
 /* ---------- All of it ---------- */
 
-const flag = await flags(), b = await browser();
+const b = await browser();
 try {
   const fonts = pathToFileURL(path.join(ENGINE, 'src/fonts')).href;
   await Promise.all(Array.from({ length: 366 }, (_, i) => new Date(Date.UTC(2024, 0, 1 + i))).map(async (d) => {
     const f = path.join(OUT, 'days', `${d.toISOString().slice(5, 10)}.png`);
     if (!fs.existsSync(f)) { fs.writeFileSync(f, await sharp(await b.shoot(leaf(d.getUTCMonth() + 1, d.getUTCDate(), fonts))).png({ palette: true }).toBuffer()); changed = true; }
   }));
-  const c = await clubs(b.shoot, flag);
+  const c = await clubs(b.shoot);
   if (!c.out.length) throw new Error('No clubs were read');
   if (!ONLY && write('clubs.json', c.out)) changed = true;
   if (c.drew) changed = true;

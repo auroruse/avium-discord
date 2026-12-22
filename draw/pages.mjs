@@ -9,7 +9,7 @@ export const ordinal = (n) => `${n}${n % 100 >= 10 && n % 100 <= 20 ? 'th' : ['t
 const head = (fonts) => `<!doctype html><meta charset="utf-8"><style>
 @font-face{font-family:NM;src:url(${fonts}/NeueMontreal-Medium.otf);font-weight:500}@font-face{font-family:NM;src:url(${fonts}/NeueMontreal-Bold.otf);font-weight:700}
 *{box-sizing:border-box;margin:0}body{font-family:NM,"Noto Sans",sans-serif;color:#fff;overflow:hidden}i{font-style:normal}`;
-const flagImg = (src) => (src ? `<img src="${esc(src)}">` : '');
+const nationImg = (src) => (src ? `<img src="${esc(src)}">` : '');
 
 // Where each position stands, the side attacking to the right.
 const X = { GK: 112, LB: 320, CB: 290, RB: 320, LWB: 360, RWB: 360, DM: 480, LM: 640, CM: 600, RM: 640, AM: 820, LW: 930, ST: 1040, RW: 930 };
@@ -35,7 +35,7 @@ const fit = (name) => (name.length <= 10 ? 29 : Math.max(17, Math.floor(29 * 10.
 
 export function lineup(c, fonts) {
   const at = places(c.slots), ink = inkOn(c.home);
-  const men = c.men.slice(0, 11).map((m, i) => (m && at[i] ? `<div class="m" style="left:${at[i][0]}px;top:${at[i][1]}px"><div class="d">${m.ovr}${flagImg(m.flag)}</div><div class="n" style="font-size:${fit(m.name)}px">${esc(m.name)}</div></div>` : '')).join('');
+  const men = c.men.slice(0, 11).map((m, i) => (m && at[i] ? `<div class="m" style="left:${at[i][0]}px;top:${at[i][1]}px"><div class="d">${m.ovr}${nationImg(m.nation)}</div><div class="n" style="font-size:${fit(m.name)}px">${esc(m.name)}</div></div>` : '')).join('');
   const cell = (k, v) => `<div><i>${k}</i><b>${esc(v || '–')}</b></div>`;
   return { width: 1200, height: 890, html: `${head(fonts)}
 body{width:1200px;height:890px;background:#1b1e3f}
@@ -45,7 +45,7 @@ body{width:1200px;height:890px;background:#1b1e3f}
 svg{position:absolute;inset:0}.b{position:absolute;left:600px;top:390px;width:330px;height:330px;transform:translate(-50%,-50%);object-fit:contain;opacity:.1}
 .m{position:absolute;transform:translate(-50%,-44px);text-align:center;width:260px}
 .d{position:relative;width:88px;height:88px;border-radius:50%;margin:0 auto;background:${c.home};color:${ink};border:4px solid #fff;font-size:42px;font-weight:700;line-height:82px;box-shadow:0 6px 18px rgba(0,0,0,.35)}
-.d img{position:absolute;right:-19px;bottom:-5px;height:27px;width:40px;object-fit:cover;border-radius:4px;border:2.5px solid #fff}
+.d img{position:absolute;right:-20px;bottom:-10px;height:44px;width:44px;object-fit:contain;filter:drop-shadow(0 2px 4px rgba(0,0,0,.6))}
 .n{margin-top:8px;font-weight:700;white-space:nowrap;letter-spacing:.3px;text-shadow:0 2px 6px rgba(0,0,0,.7)}</style>
 <div class="hd">${cell('Rating', c.ovr)}${cell('Formation', c.formation)}${cell('Playstyle', c.style)}${cell('Manager', c.manager)}</div>
 <div class="p"><div class="g"></div><svg viewBox="0 0 1200 780" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="3"><rect x="24" y="24" width="1152" height="732"/><path d="M600 24V756"/><circle cx="600" cy="390" r="112"/><rect x="24" y="190" width="170" height="400"/><rect x="24" y="292" width="62" height="196"/><rect x="1006" y="190" width="170" height="400"/><rect x="1114" y="292" width="62" height="196"/></svg>${c.badge ? `<img class="b" src="${esc(c.badge)}">` : ''}${men}</div>
@@ -65,10 +65,10 @@ body{width:1200px;height:${height}px;background:#1b1e3f;padding:30px 34px}
 h2{font-size:30px;line-height:30px;height:30px;margin-bottom:18px;display:flex;justify-content:space-between;align-items:baseline}h2 span{color:#9aa3d8;font-size:24px;font-weight:500}
 .bn{display:grid;grid-template-columns:repeat(4,1fr);gap:20px 14px}.bn+h2{margin-top:38px}.m{display:flex;gap:14px;align-items:center;height:66px;min-width:0}
 .d{width:66px;height:66px;flex:none;border-radius:50%;background:${c.home};color:${inkOn(c.home)};border:3px solid #fff;font-size:31px;font-weight:700;text-align:center;line-height:61px}
-.m b{display:block;white-space:nowrap}.m img{height:20px;width:30px;object-fit:cover;border-radius:3px;margin-top:5px;display:block}
+.m b{display:block;white-space:nowrap}.m img{height:32px;width:32px;object-fit:contain;object-position:left;margin-top:3px;display:block}
 .ts{display:grid;grid-template-columns:repeat(6,1fr);gap:12px}.t{background:#282c58;border-radius:12px;height:104px;padding-top:14px;text-align:center}.t b{display:block;font-size:50px;line-height:52px}.t i{font-size:21px;color:#9aa3d8}
 .sc{margin-top:12px;height:66px;background:#282c58;border-radius:12px;padding:0 26px;font-size:27px;display:flex;justify-content:space-between;align-items:center;font-weight:700}.sc i{color:#9aa3d8;font-weight:500}</style>
-${bench.length ? `<h2>Bench</h2><div class="bn">${bench.map((m) => `<div class="m"><div class="d">${m.ovr}</div><div><b style="font-size:${m.name.length <= 13 ? 23 : Math.max(15, Math.floor(23 * 13 / m.name.length))}px">${esc(m.name)}</b>${flagImg(m.flag)}</div></div>`).join('')}</div>` : ''}
+${bench.length ? `<h2>Bench</h2><div class="bn">${bench.map((m) => `<div class="m"><div class="d">${m.ovr}</div><div><b style="font-size:${m.name.length <= 13 ? 23 : Math.max(15, Math.floor(23 * 13 / m.name.length))}px">${esc(m.name)}</b>${nationImg(m.nation)}</div></div>`).join('')}</div>` : ''}
 ${s ? `<h2>Last Season<span>${esc(s.league)}, ${s.season}</span></h2><div class="ts">${tile('Finish', ordinal(s.pos))}${tile('Won', s.w)}${tile('Drawn', s.d)}${tile('Lost', s.l)}${tile('Goals For', s.gf)}${tile('Goals Against', s.ga)}</div>${s.scorer ? `<div class="sc"><i>Top Scorer</i><span>${esc(s.scorer.name)}</span><span>${s.scorer.goals} ${s.scorer.goals === 1 ? 'goal' : 'goals'}</span></div>` : ''}` : ''}` };
 }
 
