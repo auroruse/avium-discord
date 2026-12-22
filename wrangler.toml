@@ -1,0 +1,9 @@
+# Avium's Discord bot (worker.js). `node setup.mjs` fills in PUBLIC_KEY and deploys; after that a change to worker.js
+# needs only `npx wrangler deploy`. Nothing here is secret: the key only checks that a request came from Discord.
+name = "avium-discord"
+main = "worker.js"
+compatibility_date = "2026-09-01"
+workers_dev = true
+
+[vars]
+PUBLIC_KEY = "0519c4bdce5e7e3a583ce8e67b1ddece98057ce57c210aadf81668f04b553edd"
