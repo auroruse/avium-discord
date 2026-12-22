@@ -52,6 +52,6 @@ for (let i = 1; ; i++) {
 }
 console.log('Discord is pointed at it.');
 
-const invite = `https://discord.com/oauth2/authorize?client_id=${app.id}&scope=applications.commands`;
+const invite = `https://discord.com/oauth2/authorize?client_id=${app.id}&scope=bot+applications.commands&permissions=0`;
 console.log(`\nLast step, add it to the server: ${invite}`);
 spawnSync('open', [invite]);
