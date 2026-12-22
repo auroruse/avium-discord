@@ -1,0 +1,43 @@
+name: Draw
+# Every hour: draws the pictures of whatever changed (draw/draw.mjs) and serves them on this repository's GitHub Pages,
+# where the bot reads them. The site is kept between runs in the cache; without it everything is drawn again.
+on:
+  schedule: [{ cron: '23 * * * *' }]
+  push: { branches: [main], paths: ['draw/**', '.github/workflows/draw.yml'] }
+  workflow_dispatch:
+permissions: { contents: read, pages: write, id-token: write, actions: write }
+concurrency: { group: draw, cancel-in-progress: false }
+jobs:
+  draw:
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.deployment.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      # Only what is read of the engine: its records, its fonts, its badges and the seasons since 1934.
+      - name: The engine's records
+        run: |
+          git clone --quiet --depth 1 --filter=blob:none --no-checkout https://github.com/auroruse/avium-football-engine.git ../engine
+          cd ../engine
+          printf '%s\n' '/package.json' '/src/data/' '/src/fonts/' '/src/presets/Slots.tsv' '/public/avium/badges/' '/public/avium/pstats/*/193[4-9].json' '/public/avium/pstats/*/19[4-9][0-9].json' | git sparse-checkout set --no-cone --stdin
+          git checkout --quiet
+      - uses: actions/cache/restore@v4
+        with: { path: site, key: "site-${{ github.run_id }}", restore-keys: site- }
+      - name: Draw
+        id: draw
+        run: node draw/draw.mjs --engine ../engine --out site
+      - if: steps.draw.outputs.changed == 'true'
+        uses: actions/cache/save@v4
+        with: { path: site, key: "site-${{ github.run_id }}" }
+      - if: steps.draw.outputs.changed == 'true' || github.event_name != 'schedule'
+        uses: actions/upload-pages-artifact@v5
+        with: { path: site, retention-days: 1 }
+      - if: steps.draw.outputs.changed == 'true' || github.event_name != 'schedule'
+        uses: actions/deploy-pages@v5
+        id: deployment
+      # GitHub switches a schedule off after 60 days without a commit; saying it is wanted keeps it on.
+      - if: github.event_name == 'schedule'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/draw.yml/enable"

@@ -1,21 +1,22 @@
-// Avium's Discord bot: four commands answered from what the sites already publish. Nothing is stored here and nothing
-// has to stay running: Discord sends each command to this Cloudflare Worker as a request, and the answer is the message.
+// Little Bird, Avium's Discord bot: four commands answered from what the sites already publish. Nothing is stored here and
+// nothing has to stay running: Discord sends each command to this Cloudflare Worker as a request, and the answer is the
+// message.
 //
 //   /article   a page of the Talopedia          (its articles.json)
 //   /episode   an episode of the Anthology      (its episodes.json), with a button to the next in the reading order
-//   /date      the date in Avium now            (the Atlas's clock, src/ictime.ts on main)
-//   /club      a club's squad and ratings       (the Football Engine's records on main)
+//   /date      the date in Avium now            (the Atlas's clock, src/ictime.ts on main) and what else fell on that day
+//   /club      a club: its lineup, its bench and its last season, as pictures drawn every hour (draw/, clubs.json)
 //
 // The command list is commands.mjs; setup.mjs registers it, deploys this and points Discord at it.
 const PAGES = 'https://auroruse.github.io', RAW = 'https://raw.githubusercontent.com/auroruse';
-const TALOPEDIA = `${PAGES}/the-talopedia/`, ANTHOLOGY = `${PAGES}/avium-anthology/`, ENGINE = `${PAGES}/avium-football-engine/`;
+const TALOPEDIA = `${PAGES}/the-talopedia/`, ANTHOLOGY = `${PAGES}/avium-anthology/`, ENGINE = `${PAGES}/avium-football-engine/`, DRAWN = `${PAGES}/avium-discord/`;
 const SRC = {
   articles: `${TALOPEDIA}articles.json`,
+  days: `${TALOPEDIA}on-this-day.json`,
   episodes: `${ANTHOLOGY}episodes.json`,
   clock: `${RAW}/avium-atlas/main/src/ictime.ts`,
-  teams: `${RAW}/avium-football-engine/main/src/data/teams.json`,
-  leagues: `${RAW}/avium-football-engine/main/src/data/leagues.json`,
-  sheet: (file) => `${RAW}/avium-football-engine/main/src/presets/${file}.tsv`,
+  clubs: `${DRAWN}clubs.json`,
+  pictures: `${DRAWN}pictures.json`,
 };
 const KEEP = 300;   // seconds a source is kept before it is asked for again
 
@@ -43,16 +44,8 @@ const articles = () => source(SRC.articles, (t) => JSON.parse(t).filter((a) => a
 const episodes = () => source(SRC.episodes, (t) => JSON.parse(t)
   .map((e) => { const name = [e.title, [e.series, e.code].filter(Boolean).join(' ')].join(' · '); return { ...e, name, find: fold(name) }; }));
 
-/** The clubs of Avium. National sides are left out, and Arterra's clubs, and the colleges, whose ratings the app hides. */
-async function clubs() {
-  const colleges = await source(SRC.leagues, (t) => new Set(JSON.parse(t).filter((l) => l.college).map((l) => l.name)));
-  const all = await source(SRC.teams, (t) => {
-    const rows = JSON.parse(t), other = new Set(rows.filter((x) => x.file === 'ARTERRA').map((x) => x.code));
-    return rows.filter((x) => x.file !== 'AVIUM' && x.file !== 'ARTERRA' && !other.has(x.nation))
-      .map((x) => ({ id: x.id, name: x.name, find: `${fold(x.name)} ${x.code.toLowerCase()}`, code: x.code, file: x.file, ovr: x.ovr, league: x.group, location: x.location, stadium: x.stadium, style: x.style, formation: x.formation, home: x.home }));
-  });
-  return all.filter((x) => !colleges.has(x.league));
-}
+// The colleges, whose ratings the app hides, and Arterra's clubs are never in clubs.json (draw/draw.mjs).
+const clubs = () => source(SRC.clubs, (t) => JSON.parse(t).map((c) => ({ ...c, find: `${fold(c.name)} ${c.code.toLowerCase()}` })));
 
 /* ---------- Search ---------- */
 
@@ -73,33 +66,43 @@ const pick = (rows, text) => rows.find((r) => r.id === text) || search(rows, tex
 /* ---------- Messages ---------- */
 
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const safe = (s) => String(s).replace(/([\\*_`~|])/g, '\\$1');   // text that must not turn into Discord's markup
 const field = (name, value, inline = true) => (value ? [{ name, value: cut(String(value), 1024), inline }] : []);
-const image = (path, base) => (path ? { url: new URL(path, base).href } : undefined);
+const at = (path, base) => (path ? new URL(path, base).href : undefined);
+const image = (path, base) => (path ? { url: at(path, base) } : undefined);
 const say = (data) => ({ type: 4, data: { allowed_mentions: { parse: [] }, ...data } });
 const quiet = (content) => say({ content, flags: 64 });   // seen only by whoever asked
+const row = (...buttons) => ({ type: 1, components: buttons.filter(Boolean) });
+const link = (label, url) => ({ type: 2, style: 5, label, url });
 
-function articleCard(a) {
+function articleCard(a, pictures) {
+  const pic = pictures[a.slug], own = a.nations?.length === 1 && a.nations[0] === a.title;
+  // A nation shows its flag and a logo is set small in the corner; a photograph goes large underneath.
+  const corner = a.type === 'overview' && a.flag ? at(a.flag, TALOPEDIA) : pic?.kind === 'logo' ? at(pic.src, DRAWN) : null;
+  const url = at(a.slug, TALOPEDIA), native = (a.native || []).map((n) => `-# ${safe(n)}`).join('\n');
   return say({ embeds: [{
-    ...(a.nations ? { author: { name: cut(a.nations.join(', '), 256), icon_url: image(a.flag, TALOPEDIA)?.url } } : {}),
-    title: cut(a.title, 256), url: new URL(a.slug, TALOPEDIA).href, description: a.lede || undefined, color: 0x6485d1,
-    fields: field('Category', a.category), image: image(a.picture, TALOPEDIA),
+    ...(a.nations && !own ? { author: { name: cut(a.nations.join(', '), 256), icon_url: at(a.flag, TALOPEDIA) } } : {}),
+    title: cut(a.title, 256), url, description: [native, safe(a.summary || a.lede || '')].filter(Boolean).join('\n\n') || undefined, color: 0x6485d1,
+    fields: (a.facts || []).flatMap((f) => field(f.label, f.lines.map(safe).join('\n'))),
+    ...(corner ? { thumbnail: { url: corner } } : pic?.kind === 'dead' ? {} : { image: image(a.picture, TALOPEDIA) }),
     footer: { text: 'The Talopedia', icon_url: `${TALOPEDIA}apple-touch-icon.png` },
-  }] });
+  }], components: [row(link('Read Article', url))] });
 }
 
-const TIER = { required: 'Required', recommended: 'Recommended', optional: 'Optional' };
+const TIER = { required: 'Required', recommended: 'Recommended', optional: 'Optional' }, PACE = 238;   // words read in a minute
+// No cast: who is in an episode can give it away.
 function episodeCard(e, all, flags) {
-  const line = all.filter((x) => x.order != null), next = e.order != null && line.find((x) => x.order === e.order + 1);
+  const line = all.filter((x) => x.order != null), next = e.order != null && line.find((x) => x.order === e.order + 1), url = at(e.url, ANTHOLOGY);
+  const minutes = Math.max(1, Math.round(e.words / PACE));
   return say({ flags, embeds: [{
-    author: { name: cut([e.series, e.code].filter(Boolean).join('  ·  '), 256), icon_url: image(e.flag, ANTHOLOGY)?.url },
-    title: cut(e.title, 256), url: new URL(e.url, ANTHOLOGY).href, description: e.lede ? `*${e.lede.replace(/\*/g, '')}*` : undefined, color: 0x7fa8ff,
+    author: { name: cut([e.series, e.code].filter(Boolean).join(' '), 256), icon_url: at(e.flag, ANTHOLOGY) },
+    title: cut(e.title, 256), url, description: e.lede ? `*${safe(e.lede)}*` : undefined, color: 0x7fa8ff,
     fields: [
-      ...field('Set', e.set), ...field('Length', `${e.words.toLocaleString('en')} words`), ...field(e.writers.length > 1 ? 'Writers' : 'Writer', e.writers.join(', ')),
-      ...field('Reading Order', e.order != null && `${e.order + 1} of ${line.length} (${TIER[e.tier]})`),
+      ...field('Set', e.set), ...field('Length', `${e.words.toLocaleString('en')} words\n${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`),
+      ...field('Reading Order', e.order != null && `${e.order + 1} of ${line.length}\n${TIER[e.tier]}`),
     ],
-    image: image(e.picture, ANTHOLOGY), footer: { text: 'Avium Anthology', icon_url: `${ANTHOLOGY}avatar.png` },
-  }],
-  ...(next ? { components: [{ type: 1, components: [{ type: 2, style: 2, label: 'Next Episode', custom_id: `episode:${next.id}` }] }] } : {}) });
+    image: image(e.picture, ANTHOLOGY), footer: { text: `Written by ${e.writers.join(', ')}`, icon_url: `${ANTHOLOGY}avatar.png` },
+  }], components: [row(link('Read Episode', url), next && { type: 2, style: 2, label: 'Next Episode', custom_id: `episode:${next.id}` })] });
 }
 
 /** The Atlas's clock table, read off its source: each row is where the calendar stood on a real date, and its pace. */
@@ -108,38 +111,46 @@ export const epochs = (ts) => {
   if (!rows.length || rows.some((r) => !(r.ooc && r.ic && r.daysPerYear))) throw new Error("the Atlas's clock could not be read");
   return rows;
 };
+/** The date in Avium at a real moment, and the real moments its next day and its next year begin. */
 export function dateIn(rows, now) {
   const e = rows.filter((r) => r.ooc <= now).at(-1) || rows[0], pace = 365.2425 / e.daysPerYear;
-  const date = new Date(e.ic + (now - e.ooc) * pace);
-  return { date, pace, newYear: now + (Date.UTC(date.getUTCFullYear() + 1, 0, 1) - date) / pace };
+  const date = new Date(e.ic + (now - e.ooc) * pace), real = (ic) => now + (ic - date) / pace;
+  const y = date.getUTCFullYear(), tomorrow = Date.UTC(y, date.getUTCMonth(), date.getUTCDate() + 1);
+  return { date, tomorrow: new Date(tomorrow), nextDay: real(tomorrow), nextYear: real(Date.UTC(y + 1, 0, 1)) };
 }
-function dateCard(rows) {
-  const { date, pace, newYear } = dateIn(rows, Date.now());
+const written = (d, more = {}) => d.toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', ...more });
+const until = (ms) => `<t:${Math.round(ms / 1000)}:R>`;
+/** As many lines as fit a field, whole. */
+const listed = (rows, most) => { const out = []; for (const r of rows.slice(0, most)) if (out.join('\n').length + r.length < 1000) out.push(r); return out.join('\n'); };
+
+export function dateCard(rows, days, all, now) {
+  const { date, tomorrow, nextDay, nextYear } = dateIn(rows, now), key = date.toISOString().slice(5, 10), year = date.getUTCFullYear();
+  const past = (x) => x.year < year, today = days[key] || { events: [], born: [] };
+  // The newest events first when there are more than fit; then they stand in order.
+  const events = today.events.filter(past).slice(-3), born = today.born.filter(past);
+  const stories = all.flatMap((e) => e.days.filter((d) => d.slice(5) === key && +d.slice(0, 4) <= year).map((d) => ({ year: +d.slice(0, 4), e }))).sort((a, b) => a.year - b.year || a.e.posted.localeCompare(b.e.posted));
+  const to = (a) => `[${safe(a.title)}](${at(a.slug, TALOPEDIA)})`;
   return say({ embeds: [{
-    title: date.toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }), color: 0x7fa8ff,
-    fields: [...field('Pace', `${+pace.toFixed(1)} days to each real day`), ...field(`${date.getUTCFullYear() + 1} Begins`, `<t:${Math.round(newYear / 1000)}:F>`)],
-    footer: { text: 'Avium Atlas' },
+    title: `${date.toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'long' })}, ${written(date, { year: 'numeric' })}`, color: 0x7fa8ff,
+    thumbnail: { url: `${DRAWN}days/${key}.png` },
+    fields: [
+      ...field('Events', listed(events.map((x) => `**${x.year}** ${x.text.startsWith(x.title) ? to(x) + safe(x.text.slice(x.title.length)) : `${safe(x.text)} ${to(x)}`}`), 3), false),
+      ...field('Born', listed(born.map((x) => `**${x.year}** ${to(x)}`), 5)),
+      ...field('Stories', listed(stories.map(({ year: y, e }) => `**${y}** [${safe(e.title)}](${at(e.url, ANTHOLOGY)})`), 5)),
+      ...field('Next', `${written(tomorrow)} ${until(nextDay)}\n${year + 1} ${until(nextYear)}`),
+    ],
   }] });
 }
 
-/** A sheet's "(82) Peter BALÁŽ [COR]" as a line of a squad. */
-const man = (cell) => { const m = cell.match(/^\((\d+)\)\s*(.+?)(?:\s*\[(\w+)\])?$/); return m ? `**${m[1]}** ${m[2]}${m[3] ? ` (${m[3]})` : ''}` : cell; };
-export function clubCard(c, tsv) {
-  const [head, ...rows] = tsv.replace(/\r/g, '').split('\n'), keys = head.split('\t');
-  const at = keys.indexOf('TEAM'), row = rows.map((l) => l.split('\t')).find((r) => r[at] === c.name && r[at - 1] === c.code);
-  const men = row ? keys.map((k, i) => [k, row[i]]).filter(([k, v]) => /^#\d+$/.test(k) && v).map(([k, v]) => [+k.slice(1), man(v)]) : [];
-  const boss = row?.[keys.indexOf('MANAGER')];
-  return say({ embeds: [{
-    author: c.league ? { name: c.league } : undefined, title: c.name, url: `${ENGINE}#/registry/clubs/${c.code.toLowerCase()}-${c.id}`,
-    color: /^#[0-9a-f]{6}$/i.test(c.home) ? parseInt(c.home.slice(1), 16) : 0x7fa8ff,
-    thumbnail: { url: `${ENGINE}avium/badges/${encodeURIComponent(c.code)}.png` },
-    fields: [
-      ...field('OVR', Math.round(+c.ovr)), ...field('Formation', c.formation), ...field('Playstyle', c.style),
-      ...field('Manager', boss && man(boss)), ...field('Location', c.location), ...field('Stadium', c.stadium),
-      ...field('Starting XI', men.filter(([n]) => n <= 11).map(([, m]) => m).join('\n')), ...field('Bench', men.filter(([n]) => n > 11).map(([, m]) => m).join('\n')),
-    ],
-    footer: { text: 'Avium Football Engine' },
-  }] });
+/** A club's card is laid out in Discord's newer parts, not an embed: its two pictures each take the full width. */
+export function clubCard(c) {
+  const ground = [c.ground, c.place].filter(Boolean).join(', '), text = [`# ${safe(c.name)}`, c.league && safe(c.league), ground && `-# ${safe(ground)}`].filter(Boolean).join('\n');
+  const says = { type: 10, content: text };
+  return say({ flags: 1 << 15, components: [{ type: 17, accent_color: parseInt(c.home.slice(1), 16), components: [
+    c.badge ? { type: 9, components: [says], accessory: { type: 11, media: { url: `${ENGINE}avium/badges/${encodeURIComponent(c.code)}.png` } } } : says,
+    ...c.pictures.map((p, i) => ({ type: 12, items: [{ media: { url: at(p, DRAWN) }, description: `${c.name}: ${i ? 'Bench And Last Season' : 'Lineup'}` }] })),
+    row(link('Open Club Page', `${ENGINE}#/registry/clubs/${c.code.toLowerCase()}-${c.id}`)),
+  ] }] });
 }
 
 /* ---------- Discord ---------- */
@@ -157,15 +168,19 @@ export async function answer(i) {
     const all = await episodes(), e = all.find((x) => `episode:${x.id}` === i.data.custom_id);
     return e ? episodeCard(e, all, 64) : quiet('That episode is no longer on the Anthology.');
   }
-  if (command === 'date') return dateCard(await source(SRC.clock, epochs));
+  if (command === 'date') {
+    // The date stands without the day's events when a site cannot be read.
+    const [rows, days, all] = await Promise.all([source(SRC.clock, epochs), source(SRC.days, JSON.parse).catch(() => ({})), episodes().catch(() => [])]);
+    return dateCard(rows, days, all.filter((e) => e.days), Date.now());
+  }
   if (!LISTS[command]) return quiet('Unknown command.');
   const all = await LISTS[command]();
   // An episode asked for without a name is the first in the reading order.
   const hit = command === 'episode' && !typed ? all.find((e) => e.order === 0) : pick(all, typed);
   if (!hit) return quiet(`Nothing found for "${cut(typed, 80)}".`);
-  if (command === 'article') return articleCard(hit);
+  if (command === 'article') return articleCard(hit, await source(SRC.pictures, JSON.parse).catch(() => ({})));
   if (command === 'episode') return episodeCard(hit, all);
-  return clubCard(hit, await source(SRC.sheet(hit.file), (t) => t));
+  return clubCard(hit);
 }
 
 const bytes = (hex) => Uint8Array.from(hex.match(/../g) || [], (h) => parseInt(h, 16));

@@ -1,0 +1,7 @@
+{
+  "name": "avium-discord",
+  "private": true,
+  "type": "module",
+  "scripts": { "draw": "node draw/draw.mjs", "test": "node test.mjs" },
+  "dependencies": { "sharp": "^0.34.5" }
+}
