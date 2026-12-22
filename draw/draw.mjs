@@ -30,11 +30,12 @@ let changed = false;
 
 /* ---------- Flags ---------- */
 
-// The map's nations by their three-letter code, a colony's row passed over; and two that are gone but still have men.
+// The map's nations by their three-letter code. Rows can share one (Elvester and Noradia are both ELV): the first is the
+// home country's, and its flag stands. A colony without a flag is passed over; and two that are gone but still have men.
 async function flags() {
   const [head, ...rows] = (await (await get(ATLAS)).text()).replace(/\r/g, '').trim().split('\n').map((l) => l.split('\t'));
   const at = (k) => head.indexOf(k), out = new Map([['TUR', '/assets/flags/turulia.png'], ['LVO', '/assets/flags/livonia.png']]);
-  for (const r of rows) if (r[at('SLUG')] && r[at('FLAG')]) out.set(r[at('ALPHA-3 CODE')], r[at('FLAG')]);
+  for (const r of rows) if (r[at('SLUG')] && r[at('FLAG')] && !out.has(r[at('ALPHA-3 CODE')])) out.set(r[at('ALPHA-3 CODE')], r[at('FLAG')]);
   const local = new Map();
   await Promise.all([...out].map(async ([code, src]) => {
     try {
